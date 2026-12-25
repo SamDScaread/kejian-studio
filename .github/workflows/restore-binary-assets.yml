@@ -1,0 +1,44 @@
+name: Restore binary assets
+
+# The GitHub connector can only commit text, so the site's binary images are
+# stored base64-encoded under .sources/. This workflow decodes them into the
+# repository root and commits the real binary files.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".sources/**"
+      - ".github/workflows/restore-binary-assets.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decode binary assets
+        run: |
+          set -euo pipefail
+          cd .sources
+          find . -name '*.b64' | while read -r f; do
+            out="../${f#./}"
+            out="${out%.b64}"
+            mkdir -p "$(dirname "$out")"
+            base64 -d "$f" > "$out"
+          done
+          cd ..
+          sha256sum -c .sources/SHA256SUMS
+      - name: Commit decoded binaries
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add favicon.ico favicon.png assets
+          if git diff --cached --quiet; then
+            echo "Binary assets already up to date."
+          else
+            git commit -m "Restore binary image assets from .sources"
+            git push
+          fi
